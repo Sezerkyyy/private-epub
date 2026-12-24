@@ -18,3 +18,12 @@
 !/templates/
 !/templates/T01.json
 !/templates/T02.json
+!/agent/
+!/agent/book.py
+!/agent/engine.py
+!/agent/download.py
+!/agent/workflow.py
+!/scripts/art.py
+!/references/agent.md
+!/tests/
+!/tests/test_pipeline.py

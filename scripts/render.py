@@ -145,7 +145,7 @@ def render_block(b, chapter, ci, block, bi, footnotes, zh):
     return body
 
 
-def render(b):
+def render(b, images=None):
     for key in ('title','author','source','rights','lang','template'):
         require(b.get(key,'').strip(), '缺少 '+key)
     require(b['template'] in ('T01','T02') and b['chapters'], '模板或章节为空')
@@ -161,13 +161,20 @@ def render(b):
              f'<p class="subtitle">{subtitle}</p><p>{translator} 译</p>'
              '<hr class="rule"/><p><a href="c1.xhtml">开始阅读</a>　'
              '<a href="guide.xhtml">版本说明</a>　<a href="nav.xhtml">目录</a></p></section>')
+    if images:
+        alt=esc(b.get('cover',{}).get('alt',b['title']+' · 封面'))
+        docs['cover']=page('封面',f'<section epub:type="cover" class="jacket"><img src="{images["cover"]}" alt="{alt}"/></section>')
     docs['title']=page(b['title'],cover)
     default = ('轻点下划线词语查词。每个〔译〕对应从上一处标记后或段首到这里的文字。文末可连读中文全译，再看读后评。'
                if t2 else '轻点带细下划线的中文查看随注，点“返回原句”可回到阅读处。')
     guide = '<h1>阅读与版本说明</h1>'+''.join('<p>'+prose(s)+'</p>' for s in b.get('guide',[]) or [default])
+    if b.get('production_note'):
+        guide+='<p>'+prose(b['production_note'])+'</p>'
     src = b['source']
     credit = external('底本',src) if src.startswith(('https://','http://')) else esc(src)
     guide += f'<p>{credit}　{translator} 译</p><p>{prose(b["rights"])}</p><p class="links">{links(b)}</p>'
+    if images and b.get('cover'):
+        guide+='<p class="source">封面　'+esc(b['cover']['credit'])+'</p>'
     docs['guide']=page('阅读与版本说明',guide)
     toc.append(('', 'guide','阅读与版本说明'))
     docs['nav']=''
@@ -185,6 +192,11 @@ def render(b):
         for bi,block in enumerate(chapter['blocks'],1):
             try:
                 body += render_block(b,chapter,ci,block,bi,footnotes,zh)
+                if images and (ci,bi) in images:
+                    art=block['image']
+                    caption='　'.join(filter(None,[art.get('caption'),art['credit']]))
+                    body += (f'<figure><img src="{images[ci,bi]}" alt="{esc(art["alt"])}"/>'
+                             f'<figcaption>{esc(caption)}</figcaption></figure>')
             except (ValueError,KeyError,TypeError) as exc:
                 raise ValueError(f'{name} 第{bi}段 {exc}') from exc
         if chapter.get('source'):

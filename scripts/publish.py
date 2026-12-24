@@ -13,13 +13,15 @@ import re
 import sys
 
 from render import render, require
+from art import read_art
 
 ASSETS=Path(__file__).resolve().parents[1]/'assets'
 EPUB_TYPE='{http://www.idpf.org/2007/ops}type'
 
 
-def package(b):
-    docs,toc=render(b)
+def package(b, base=Path('.')):
+    media,images=read_art(b,base)
+    docs,toc=render(b,images)
     uid='urn:uuid:'+str(uuid.uuid4())
     modified=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     fields=[('identifier',uid),('title',b['title']),('creator',b['author']),
@@ -33,6 +35,12 @@ def package(b):
     files={'mimetype':'application/epub+zip',
            'META-INF/container.xml':'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
            'OEBPS/style.css':(ASSETS/(b['template']+'.css')).read_text(encoding='utf8')}
+    for idx,(name,(mime,content)) in enumerate(media.items()):
+        files['OEBPS/'+name]=content
+        attr=' properties="cover-image"' if name==images['cover'] else ''
+        manifest+=f'<item id="art{idx}" href="{name}" media-type="{mime}"{attr}/>'
+    meta+='<meta name="cover" content="art0"/>'
+    files['OEBPS/style.css']+='\n.jacket,figure{margin:0;text-align:center;break-inside:avoid}.jacket img,figure img{max-width:100%;max-height:86vh;height:auto;width:auto}figure{margin:1.6em 0}figcaption,.source,.tag{font-size:.83em;opacity:.82}.links{overflow-wrap:anywhere}'
     for key,doc in docs.items():
         attr=' properties="nav"' if key=='nav' else ''
         manifest+=f'<item id="{key}" href="{key}.xhtml" media-type="application/xhtml+xml"{attr}/>'
@@ -57,14 +65,16 @@ def package(b):
     return data.getvalue()
 
 
-def verify(b, data):
-    expected,toc=render(b)
+def verify(b, data, base=Path('.')):
     with ZipFile(BytesIO(data)) as z:
         names=z.namelist()
+        # Old regression editions predate graphical covers.
+        media,images=read_art(b,base) if 'OEBPS/cover.xhtml' in names else ({},None)
+        expected,toc=render(b,images)
         require(not z.testzip() and len(set(names))==len(names),'ZIP 错误或同名条目')
         require(names[0]=='mimetype' and z.getinfo('mimetype').compress_type==0 and
                 z.read('mimetype')==b'application/epub+zip','mimetype 错误')
-        roots={f:ET.fromstring(z.read(f)) for f in names if f.endswith(('.opf','.ncx','.xml','.xhtml'))}
+        roots={f:ET.fromstring(z.read(f)) for f in names if f.endswith(('.opf','.ncx','.xml','.xhtml','.svg'))}
         ids={}
         for f,r in roots.items():
             keys=[el.get('id') for el in r.iter() if el.get('id')]
@@ -79,6 +89,15 @@ def verify(b, data):
                 dest=(('OEBPS/' if f.startswith('OEBPS/') else '')+target) if target else f
                 require(dest in names and (not frag or frag in ids[dest]),f+' 断链 '+href)
         opf=roots['OEBPS/content.opf']
+        if images:
+            covers=opf.findall('.//{*}item[@properties="cover-image"]')
+            require(len(covers)==1 and covers[0].get('href')==images['cover'],'封面声明错误')
+            for name,(mime,raw) in media.items():
+                item=opf.find('.//{*}item[@href="'+name+'"]')
+                require(item is not None and item.get('media-type')==mime and z.read('OEBPS/'+name)==raw,'图像不符 '+name)
+            for r in roots.values():
+                for img in r.findall('.//{*}img'):
+                    require(img.get('alt','').strip() and img.get('src') in media,'图片缺少替代文本或未打包')
         manifest={e.get('id'):e.get('href') for e in opf.findall('.//{*}item')}
         order=[manifest[e.get('idref')] for e in opf.findall('.//{*}itemref')]
         require(order==[k+'.xhtml' for k in expected],'阅读顺序不符')
@@ -174,8 +193,8 @@ def main():
     else:
         require(a.output.suffix.lower()=='.epub','成书须为 EPUB')
         b=json.loads(a.input.read_text(encoding='utf-8-sig'))
-        data=a.output.read_bytes() if a.action=='verify' else package(b)
-        verify(b,data)
+        data=a.output.read_bytes() if a.action=='verify' else package(b,a.input.parent)
+        verify(b,data,a.input.parent)
         if a.action=='verify':
             return
     a.output.parent.mkdir(parents=True,exist_ok=True)

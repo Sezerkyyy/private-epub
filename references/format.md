@@ -10,6 +10,16 @@ chapters 是按阅读顺序排列的数组。每章有 title 和非空 blocks。
 
 notes 可省略。每条须有 kind 和 body，可附 links。定位的词句用 anchor 精确匹配，默认第一次，occurrence 从 1 计。两处注释不得重叠。同一词有多种理解时合在一条解释中。
 
+## 封面与插画
+
+新书默认使用程序绘制的 SVG 封面。用可选的 cover_title 缩短封面上的书名，正文题名和书目元数据保持原样。可在书稿顶层用 cover 指定自己的图片，也可在某个 block 用 image 插入一张段后插画。两者都接受下面的对象。
+
+```json
+{"file":"images/渡口.png","alt":"暮色中，渡船停在岸边。","credit":"本版原创插画","caption":"候船"}
+```
+
+file 为书稿目录内的相对路径，限有效 PNG 或 JPEG。alt 和 credit 必填，按实注明来源、作者与权利。caption 可选，仅用于插图。封面署名显示在版本说明。图片内嵌于 EPUB，修订或复验时连同书稿保留原始图片和目录结构。production_note 可注明自动处理情况。
+
 ## T01 示例
 
 ```json
