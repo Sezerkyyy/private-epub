@@ -1,0 +1,20 @@
+# 默认仅跟踪技能、文档和空白模板，避免误提交私人书目。
+*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/agents/
+!/agents/openai.yaml
+!/assets/
+!/assets/T01.css
+!/assets/T02.css
+!/references/
+!/references/format.md
+!/references/t01.md
+!/references/t02.md
+!/scripts/
+!/scripts/publish.py
+!/scripts/render.py
+!/templates/
+!/templates/T01.json
+!/templates/T02.json

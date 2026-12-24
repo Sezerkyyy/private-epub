@@ -1,0 +1,10 @@
+body{font-family:serif;line-height:1.8;margin:5%;} h1,h2,h3{line-height:1.45;font-weight:600;} h1{font-size:1.75em;margin:1.7em 0 .9em;text-align:center;} h2{font-size:1.25em;margin-top:1.3em;} p{margin:.55em 0;} .verse{margin:.7em 0;white-space:pre-line;} .num{font-family:sans-serif;font-size:.75em;font-weight:bold;color:#777;margin-right:.45em;} .part{font-size:.9em;text-align:center;color:#777;} .source{font-size:.8em;margin-top:2.5em;color:#777;} .cover{text-align:center;margin-top:24%;} .cover h1{font-size:3em;margin:0.5em 0;} .subtitle{font-size:1.15em;} .rule{width:28%;border:0;border-top:1px solid #99865f;margin:2em auto;} nav ol{list-style:none;padding-left:1em;} nav li{margin:.4em 0;} a{color:inherit;}
+a.noted {color:inherit;text-decoration:underline;text-decoration-thickness:.05em;
+  text-underline-offset:.18em;text-decoration-color:rgba(135,123,96,.77)}
+aside {margin:1.4em 0;line-height:1.7}
+.tag {font-size:.82em;letter-spacing:.06em;opacity:.78}
+.links {font-size:.84em;line-height:2}
+.links a {margin-right:.7em}
+.reading {margin:1.6em 0;text-align:left}
+.reading a {text-decoration:none;font-size:.92em}
+.cover .reading {text-align:center}

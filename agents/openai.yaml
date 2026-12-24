@@ -1,0 +1,4 @@
+interface:
+  display_name: "私人文库出书"
+  short_description: "按书名在线查找原文并全译，制作适合苹果图书的中文随注版或外语精读版 EPUB"
+  default_prompt: "请用 $private-epub 按书名上网找原文，翻译全书并按所选模板制作适合 iPhone 苹果图书的 EPUB 和书稿。"

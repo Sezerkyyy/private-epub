@@ -1,0 +1,28 @@
+{
+  "template": "T01",
+  "title": "",
+  "author": "",
+  "translator": "",
+  "source": "",
+  "rights": "",
+  "lang": "zh-Hans",
+  "chapters": [
+    {
+      "part": "",
+      "title": "",
+      "blocks": [
+        {
+          "num": "",
+          "text": "",
+          "notes": [
+            {
+              "kind": "读解",
+              "anchor": "",
+              "body": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

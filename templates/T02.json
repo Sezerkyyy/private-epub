@@ -1,0 +1,33 @@
+{
+  "template": "T02",
+  "title": "",
+  "author": "",
+  "translator": "",
+  "source": "",
+  "rights": "",
+  "lang": "en",
+  "chapters": [
+    {
+      "title": "",
+      "zh_title": "",
+      "blocks": [
+        {
+          "text": "",
+          "tr": [
+            {
+              "zh": ""
+            }
+          ],
+          "notes": [
+            {
+              "kind": "词",
+              "anchor": "",
+              "body": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "essay": [""]
+}
