@@ -42,3 +42,7 @@ python -B -X utf8 "SKILL/scripts/publish.py" verify "书稿.json" "成书.epub"
 
 5. 核对底本与提取稿的归一化全文、章节首尾、段数、诗行、节次和原注。核对原文区间、译文数、目录、脚注和回链。Pro 逐条复核翻译及注释，Hybrid 按风险与抽样复核，Local 以结构和报告为主。能用 EPUBCheck 时追加检查。结构通过不能证明翻译无误。
 6. 交付同版 EPUB、JSON 和所引用的图片文件，给出绝对路径链接。简述底本、分工、覆盖、检查结果、告警与未决处，区分模型实际用量和估算。不承诺固定节省比例。未在 iPhone 实测时明确说明。仅在用户要求时发布或清理原始材料。
+
+## 翻译任务管理
+
+Windows 上每本书的 Hybrid 和 Local 翻译统一通过本技能的 agent/book.py run 启动，默认带悬浮球。仅查进度时读取同级 <工作目录名>.control/progress.json。双语底本按篇、章、节配对后用 --reference，按需启用 --auto-terms 和 --review，详见 [操作手册](references/agent.md)。保留缺项和疑点，模型复核不能代替语义审校。

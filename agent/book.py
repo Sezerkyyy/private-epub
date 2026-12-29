@@ -150,6 +150,9 @@ def main():
             p.add_argument('patch',type=Path)
             p.add_argument('out',type=Path)
         elif op=='run':
+            p.add_argument('--reference',type=Path)
+            p.add_argument('--review',action='store_true')
+            p.add_argument('--auto-terms',action='store_true')
             p.add_argument('--mode',choices=['hybrid','local'],default='hybrid')
             p.add_argument('--terms',type=Path)
             p.add_argument('--overrides',type=Path)
@@ -237,9 +240,19 @@ def main():
         terms=load(a.terms) if a.terms else {}
         require(isinstance(terms,dict) and all(isinstance(s,str) and s.strip()
                 for pair in terms.items() for s in pair),'术语表应为非空词到非空译名的映射')
-        with Engine(cfg) as e:
-            job=Job(book,a.work,e,a.mode,terms)
-            job.execute(load(a.overrides) if a.overrides else None)
+        aids=load(a.reference) if a.reference else None
+        if a.reference:
+            require(aids.get('source_id')==fingerprint(book)
+                    and set(aids['blocks'])=={r[2] for r in source_rows(book)},'参照文件与书稿不匹配')
+        from task_control import control
+        with control(a.work,book['title'],sum(1 for _ in source_rows(book))) as checkpoint:
+            with Engine(cfg) as e:
+                job=Job(book,a.work,e,a.mode,terms)
+                job.aids=aids
+                job.auto_terms=a.auto_terms
+                job.review=a.review
+                job.checkpoint=checkpoint
+                job.execute(load(a.overrides) if a.overrides else None)
         display({k:v for k,v in load(a.work/'report.json').items() if k!='warnings'})
         print('warnings',len(job.record['warnings']),a.work.resolve()/'report.json')
 
@@ -247,5 +260,8 @@ def main():
 if __name__=='__main__':
     try:
         main()
+    except InterruptedError:
+        print('任务已中断，请查阅进度记录。')
+        sys.exit(130)
     except (RuntimeError,ValueError,KeyError,TypeError,OSError) as err:
         sys.exit('未完成 '+str(err))

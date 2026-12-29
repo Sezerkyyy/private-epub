@@ -23,7 +23,13 @@
 !/agent/engine.py
 !/agent/download.py
 !/agent/workflow.py
+!/agent/monitor.py
+!/agent/tray_win.py
+!/agent/task_control.py
+!/agent/parallel_text.py
+!/tests/test_control.py
 !/scripts/art.py
 !/references/agent.md
 !/tests/
 !/tests/test_pipeline.py
+!/agent/panel_art.py

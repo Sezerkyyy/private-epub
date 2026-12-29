@@ -89,3 +89,27 @@ python -B -X utf8 scripts/publish.py verify "../书目/书稿.json" "../书目/�
 ```
 
 Local 无人工增量时去掉 --patch 及其路径。组装核验指纹、段号、切块范围和结果一致性，验证后才写入新文件。遇到异常先看 report.json。保留原稿与工作目录，修复服务后按原参数重跑。更换底本、调整段落或要保留旧结果时新建工作目录。超限时先检查服务实际窗口、术语和输出空间，适当降低 max_chunk。对于不稳定的结构输出，试兼容 JSON 的模型。检查无效词注和缺失评论，不拿结构通过代替语义审校。最终依 SKILL.md 分模式验收。
+
+## 双语参照与译名
+
+在仓库外新建 demo 目录。下面的 meta.json 只演示字段，使用时填写真实的版本、授权范围和译者。不要在元数据中加入章节正文。
+
+~~~json
+{"template":"T01","title":"示例选读","author":"编者名","lang":"he","source":"原文与参照译本的版本及出处","rights":"使用依据","translator":"译者名"}
+~~~
+
+两份输入都采用相同的 JSON 层级，例如 `{"text":{"篇名":[["第一节","","第三节"]]}}`。按篇名和章、节的数组位置配对。缺节用空字符串，空章用空数组。若版本重新分节、删去空位或改了篇名，先人工校正对应关系。程序无法从连续文本推断这些差异。
+
+~~~powershell
+python -B -X utf8 agent/parallel_text.py ../demo/meta.json ../demo/he.json ../demo/en.json ../demo/paired
+python -B -X utf8 agent/book.py run ../demo/paired/draft.json ../demo/work --reference ../demo/paired/reference.json --auto-terms --review --mode hybrid
+~~~
+
+配对会新建目录。reference.json 中的 address 保存原始篇、章、节，missing 列出无参照的原文，extra 列出没有原文的参照。检查清单后再翻译。启动时核验书稿指纹和段号集合。无参照时按原文翻译并记待核。参照文字会随提示词交给所选模型，需遵守与书稿相同的授权限制。
+
+- `--auto-terms` 生成工作目录内的 term-index.json。手工 `--terms` 译名优先，其余采用首次提取的译名，异译记录在 variants。索引按字符串匹配，不能自动判定同名人物。
+- `--review` 让同一模型复核初译。复核结果过短或疑似照抄时保留初译并记待核。这两项均增加推理量，按需开启。
+
+## Windows 任务控制
+
+每个工作目录对应一个同级 .control 目录，存放进程锁、暂停标记和 progress.json。查询进度只读该 JSON。同一任务只开一个面板。暂停在下一次检查点生效，续译会重放准备步骤并读取缓存，计数可能暂时从头增长。强制继续需要 psutil，若无法核实进程身份则不会强制结束。暂停后若已退出面板或机器重启，重新执行原 run 命令。后台运行前可设置 `$env:PRIVATE_EPUB_NO_PANEL='1'`。保留工作目录与缓存，勿把它们或控制目录放入仓库。

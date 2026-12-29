@@ -82,6 +82,11 @@ def source_rows(book):
 
 def suspicious(src,zh):
     warnings=[]
+    stripped=re.sub(r'【.*?】|目标原文|中文译文|翻译结果','',zh).strip()
+    if not re.search(CJK,src) and re.search(r'[^\W\d_]',src) and (
+            not re.search(CJK,stripped) or (len(src.strip())>=18 and src.strip() in zh)
+            or (len(src)>50 and len(re.findall(CJK,stripped))<len(stripped)*.08)):
+        warnings.append('疑似照抄')
     if not zh.strip() or (re.search(r'[a-zA-Z]{3}',src) and not re.search(CJK,zh)):
         warnings.append('无中文')
     if re.search(r'(.{5,40})\1{3,}',zh):
@@ -157,11 +162,17 @@ class Job:
         self.mode=mode
         self.t2=book['template']=='T02'
         self.cfg=engine.cfg
-        self.glossary=glossary or {}
+        self.glossary=dict(glossary or {})
         self.record={'mode':mode,'model':engine.model,'source_id':fingerprint(book),
                      'status':'running','completed':0,'blocks':{},'warnings':[]}
         self.stats=Counter()
         self.started=time.monotonic()
+        self.checkpoint=None
+        self.aids=None
+        self.auto_terms=self.review=False
+        self.lexicon={}
+        self.reference=''
+        self.original_size=0
 
     def report(self,status):
         self.record['status']=status
@@ -200,7 +211,31 @@ class Job:
     def warning(self,ref,reason):
         self.record['warnings'].append({'id':ref,'reason':reason})
 
-    def translate(self,source,context,terms,ref,depth=0):
+    def collect(self,source,ref):
+        prompt=(SYSTEM+'摘取本段至多八个专名、固定术语。仅返回 JSON 对象，terms 数组元素为'
+                '{"src":"原文中实际词形","zh":"统一中文译名","alias":"参照用词或空串","kind":"类别"}。'
+                '不收普通动词和长句。\n'+json.dumps(dict(text=source,reference=self.reference[:700]),ensure_ascii=False))
+        try:
+            items=self.ask(prompt,480,True).get('terms')
+            if not isinstance(items,list):raise ValueError()
+        except (ValueError,TypeError,AttributeError,BudgetError):
+            self.warning(ref,'术语提取待核')
+            return
+        for item in items[:8]:
+            if not isinstance(item,dict):continue
+            src,zh,alias,kind=[str(item.get(k) or '').strip() for k in ('src','zh','alias','kind')]
+            if not (1<=len(src)<=50 and src in source and 1<=len(zh)<=30 and re.search(CJK,zh)):continue
+            canonical=self.glossary.setdefault(src,zh)
+            entry=self.lexicon.setdefault(src,dict(zh=canonical,kind=kind[:20],first=ref,aliases=[],variants={},refs=[]))
+            if alias and len(alias)<=60 and alias in self.reference and alias not in entry['aliases']:
+                entry['aliases'].append(alias)
+            if zh!=canonical:
+                entry['variants'].setdefault(zh,ref)
+                self.warning(ref,'候选异译 '+src)
+        for key,value in self.lexicon.items():
+            if key in source:value['refs'].append(ref)
+
+    def translate(self,source,context,terms,ref,depth=0,offset=0):
         if depth>18 or not source.strip():
             raise ValueError(ref+' 无法继续切分')
         count=self.engine.tokens(source)
@@ -213,23 +248,42 @@ class Job:
                     data['previous_context_only']=context[-180:]
                 if terms:
                     data['glossary']=terms
+                if self.reference:
+                    scale=len(self.reference)/max(1,self.original_size)
+                    mid=int((offset+len(source)/2)*scale)
+                    window=650 if not attempt else 220
+                    data['reference_only']=self.reference[max(0,mid-window):mid+window]
                 prompt=(SYSTEM+'将 JSON 中 text 字段的全文忠实地译成自然的简体中文。仅输出译文，保留语气、数字和换行。'
                         'glossary 是指定译名，previous_context_only 只用于理解，切勿翻译。'
+                        +('reference_only 是近似位置的参照，可能增删或错位。以原文为准，不附加解释。' if self.reference else '')
                         +('请完整重译，不添加任何说明。' if attempt else '')+'\n'+json.dumps(data,ensure_ascii=False))
                 try:
                     zh=self.ask(prompt,limit)
                 except BudgetError:
-                    if attempt==0 and context:
+                    if attempt==0 and (context or self.reference):
                         continue
                     break
                 flags=suspicious(source,zh)
                 if not flags or (attempt and flags==['请核对数字']):
+                    if self.review:
+                        try:
+                            checked=self.ask(SYSTEM+'逐句复核初译，保留说话人、反问、否定、引文、数字和比喻。'
+                                '只译 text，reference_only 仅供参考。只返回 JSON 对象，zh 为完整修订译文，'
+                                'doubt 为具体疑点或空字符串。\n'+json.dumps(dict(data,initial=zh),ensure_ascii=False),
+                                limit+128,True)
+                            revised=text_field(checked,'zh')
+                            if checked.get('doubt'):self.warning(ref,'模型存疑')
+                            if suspicious(source,revised) or len(revised)<.62*len(zh):
+                                self.warning(ref,'复核结果异常，保留初译')
+                            else:zh=revised
+                        except (BudgetError,ValueError,KeyError,TypeError,AttributeError):
+                            self.warning(ref,'复核失败，保留初译')
                     for flag in flags:
                         self.warning(ref,flag)
                     return [(source,zh)]
                 self.stats['retries']+=1
                 if attempt and count<45:
-                    if '无中文' in flags or '控制标记' in flags or '连续重复' in flags:
+                    if any(x in flags for x in ('疑似照抄','无中文','控制标记','连续重复')):
                         raise ValueError(ref+' 译文异常，请更换配置或用 overrides 覆盖本段')
                     self.warning(ref,'、'.join(flags))
                     return [(source,zh)]
@@ -240,13 +294,17 @@ class Job:
         if not left.strip() or not right.strip():
             raise ValueError(ref+' 没有可用切分位置')
         self.stats['resplits']+=1
-        return (self.translate(left,context,{k:v for k,v in terms.items() if k in left},ref,depth+1)
-                +self.translate(right,left,{k:v for k,v in terms.items() if k in right},ref,depth+1))
+        return (self.translate(left,context,{k:v for k,v in terms.items() if k in left},ref,depth+1,offset)
+                +self.translate(right,left,{k:v for k,v in terms.items() if k in right},ref,depth+1,offset+n))
 
     def units(self,block,prev,ref,override):
         source=block['text']
         language=block.get('lang') or self.b['lang']
         unchanged=not self.t2 and language.lower().startswith('zh')
+        self.reference=self.aids['blocks'][ref]['reference'] if self.aids else ''
+        self.original_size=len(source)
+        if self.aids and not self.reference:self.warning(ref,'缺少参照译文')
+        if self.auto_terms and not unchanged:self.collect(source,ref)
         size=self.cfg.get('reading_chars',480)
         spans=list(reading(source,size if self.t2 and not block.get('poem') else len(source)))
         if override is not None:
@@ -262,7 +320,7 @@ class Job:
             elif unchanged:
                 result=[(content,content)]
             else:
-                result=self.translate(content,prev,terms,ref)
+                result=self.translate(content,prev,terms,ref,offset=start)
             if ''.join(x for x,_ in result)!=content:
                 raise ValueError(ref+' 原文覆盖错误')
             value=''.join(z for _,z in result)
@@ -275,6 +333,7 @@ class Job:
             mapping.append(dict(id=f'{ref}S{i:03}',start=start,end=end,
                                 parts=[len(x) for x,_ in result]))
             prev=content
+        self.reference=''
         return tr,mapping
 
     def analyze(self,text,ref,title=''):
@@ -378,10 +437,13 @@ class Job:
         if not self.t2 and any(b.get('notes') and not (b.get('lang') or self.b['lang']).startswith('zh') for *_,b in rows):
             raise ValueError('翻译前先保存外语原注，译后按位置补入')
         self.record['total']=len(rows)
+        self.record.update(auto_terms=self.auto_terms,review=self.review,
+                           reference_id=fingerprint(self.aids) if self.aids else None)
         self.report('running')
         try:
             headings={}
             for ci,c in enumerate(self.b['chapters'],1):
+                if self.checkpoint:self.checkpoint(self.record,'headings',f'C{ci:03}')
                 for key in ('title','heading','part'):
                     name=c.get(key,'')
                     if name and not (self.t2 and key!='title'):
@@ -392,6 +454,7 @@ class Job:
             self.record['headings']=headings
             prev=''
             for ci,bi,ref,block in rows:
+                if self.checkpoint:self.checkpoint(self.record,'translating',ref)
                 if bi==1:
                     prev=''
                 src='original/'+ref+'.json'
@@ -410,6 +473,8 @@ class Job:
                     raw=block['text'] if not self.t2 and target['text']!=block['text'] else ''
                     data['notes']=self.notes(target,ref,raw,[s['end'] for s in spans[:-1]])
                 save(self.root/dst,data)
+                if self.auto_terms:
+                    save(self.root/'term-index.json',self.lexicon)
                 self.record['blocks'][ref]={'chapter':ci,'index':bi,'original':src,'translation':dst,
                       'units':spans,'source_hash':fingerprint(canonical(block)),'result_hash':fingerprint(data)}
                 self.record['completed']+=1
@@ -422,6 +487,7 @@ class Job:
             if self.mode=='local' or self.cfg.get('analysis',True):
                 summaries=[]
                 for ci,c in enumerate(self.b['chapters'],1):
+                    if self.checkpoint:self.checkpoint(self.record,'analysis',f'C{ci:03}')
                     text='\n'.join(f'C{ci:03}P{bi:05} '+block['text'] for bi,block in enumerate(c['blocks'],1))
                     obj=self.analyze(text,f'C{ci:03}',c['title'])
                     summaries.append(obj)
@@ -454,6 +520,9 @@ class Job:
                     self.record['essay_hash']=fingerprint(load(self.root/'essay.json'))
             save(self.root/'glossary.json',self.glossary)
             self.report('complete')
+        except InterruptedError:
+            self.report('paused')
+            raise
         except Exception as error:
             self.warning('job',str(error)[:250])
             self.report('failed')
